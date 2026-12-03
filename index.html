@@ -32,6 +32,8 @@
     </script>
     <!-- Meta Pixel Code -->
     <script>
+      // Production domain only: keeps localhost, previews and vercel.app out of the pixel.
+      if (/(^|\.)knightfit\.io$/.test(location.hostname)) {
       !function(f,b,e,v,n,t,s)
       {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
       n.callMethod.apply(n,arguments):n.queue.push(arguments)};
@@ -41,6 +43,7 @@
       s.parentNode.insertBefore(t,s)}(window, document,'script',
       'https://connect.facebook.net/en_US/fbevents.js');
       fbq('init', '2443434819397044');
+      }
     </script>
     <!-- End Meta Pixel Code -->
   </head>

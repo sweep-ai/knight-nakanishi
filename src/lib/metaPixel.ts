@@ -14,7 +14,14 @@ const LEAD_TIME_KEY = "meta_lead_event_time";
 const SCHEDULE_EVENT_KEY = "meta_schedule_event_id";
 const SCHEDULE_TIME_KEY = "meta_schedule_event_time";
 const MATCH_KEY = "meta_match";
+const SENT_KEY = "meta_sent_event_ids";
 const FBP_WAIT_MS = 800;
+const PROD_HOST = /(^|\.)knightfit\.io$/;
+
+/** Only the production domain reports to Meta, so local and preview traffic stays out of the pixel. */
+function isProdHost(): boolean {
+  return typeof window !== "undefined" && PROD_HOST.test(window.location.hostname);
+}
 
 function visitorId(): string {
   let id = localStorage.getItem("sweep_visitor_id");
@@ -136,7 +143,26 @@ function sendCapi(body: Record<string, unknown>) {
   });
 }
 
+function sentIds(): string[] {
+  try {
+    const raw = sessionStorage.getItem(SENT_KEY);
+    return raw ? (JSON.parse(raw) as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function markSent(eventId: string) {
+  try {
+    const ids = sentIds();
+    if (!ids.includes(eventId)) sessionStorage.setItem(SENT_KEY, JSON.stringify([...ids, eventId].slice(-20)));
+  } catch {
+    // storage blocked or full
+  }
+}
+
 export function trackMeta(event: MetaEvent, details: MetaMatch = {}) {
+  if (!isProdHost()) return undefined;
   const eventId = details.eventId || crypto.randomUUID();
   const eventTime = details.eventTime || Math.floor(Date.now() / 1000);
   saveMatch(details);
@@ -169,13 +195,15 @@ export function trackMeta(event: MetaEvent, details: MetaMatch = {}) {
     last_name: last,
     external_id: visitorId(),
   });
+  markSent(eventId);
 
   return eventId;
 }
 
 export function replayMeta(event: "Lead" | "Schedule") {
   const eventId = sessionStorage.getItem(event === "Lead" ? LEAD_EVENT_KEY : SCHEDULE_EVENT_KEY);
-  if (!eventId) return;
+  // Only a safety net: skip if this event already went out, or Meta receives it twice.
+  if (!eventId || sentIds().includes(eventId)) return;
   const timeKey = event === "Lead" ? LEAD_TIME_KEY : SCHEDULE_TIME_KEY;
   const storedTime = Number(sessionStorage.getItem(timeKey));
   trackMeta(event, {

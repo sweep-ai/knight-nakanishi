@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 
 const PIXEL_ID = "2443434819397044";
+const PROD_HOST = /(^|\.)knightfit\.io$/;
 const EVENTS = new Set(["PageView", "Lead", "Schedule"]);
 
 function env(name: string): string {
@@ -86,6 +87,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const sourceUrl = typeof body.event_source_url === "string" ? body.event_source_url : "";
   if (!EVENTS.has(eventName) || !eventId || !sourceUrl) {
     return res.status(400).json({ error: "Invalid event" });
+  }
+
+  // Production domain only: drop localhost, preview and vercel.app traffic before it reaches Meta.
+  let sourceHost = "";
+  try {
+    sourceHost = new URL(sourceUrl).hostname;
+  } catch {
+    // invalid URL, rejected below
+  }
+  if (!PROD_HOST.test(sourceHost)) {
+    return res.status(200).json({ ok: true, skipped: "non-production host" });
   }
 
   const userData: Record<string, string> = {};
