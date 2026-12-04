@@ -11,7 +11,7 @@ import { APPLICANT_STORAGE_KEY, FORM_ID, funnelEvent } from "@/config/funnel";
 import { trackMeta } from "@/lib/metaPixel";
 import CalBookingEmbed, { preloadCalBooking } from "@/components/CalBookingEmbed";
 import { getSessionId, getUtm, trackEvent } from "@/lib/sweep";
-import { browserTimezone, toE164 } from "@/lib/phone";
+import { browserTimezone } from "@/lib/timezone";
 import { sendReliably } from "@/lib/outbox";
 import {
   findOption,
@@ -68,6 +68,9 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
   const advanceTimer = useRef<number | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
   const skipCenterRef = useRef(true);
+  // The phone validator carries country metadata, so it loads after the page, not with it.
+  const phoneLib = useRef<typeof import("@/lib/phone") | null>(null);
+  const submittingRef = useRef(false);
 
   const step = steps[stepIndex];
   const total = steps.length;
@@ -82,6 +85,9 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
   // No-op if the page already started the preload.
   useEffect(() => {
     preloadCalBooking();
+    void import("@/lib/phone").then((lib) => {
+      phoneLib.current = lib;
+    });
   }, []);
 
   useEffect(() => {
@@ -150,9 +156,12 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
   };
 
   /** The contact phone in E.164, or undefined if it is not a real number. */
-  const contactPhone = () => toE164(answers.phone, browserTimezone());
+  const contactPhone = async () => {
+    const lib = phoneLib.current ?? (phoneLib.current = await import("@/lib/phone"));
+    return lib.toE164(answers.phone, browserTimezone());
+  };
 
-  const validateContact = () => {
+  const validateContact = async () => {
     if (!answers.name.trim() || !EMAIL_RE.test(answers.email.trim())) {
       toast({
         title: "Almost there",
@@ -161,7 +170,7 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
       });
       return false;
     }
-    if (!contactPhone()) {
+    if (!(await contactPhone())) {
       toast({
         title: "Check your phone number",
         description: "Enter a real mobile number. Outside the US or Canada? Start with your country code, e.g. +61 412 345 678.",
@@ -321,8 +330,15 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validateContact()) return;
-    const phone = contactPhone() as string;
+    // Validation is async (the phone checker may still be loading), so block a double click here.
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    const valid = await validateContact();
+    const phone = valid ? await contactPhone() : undefined;
+    if (!valid || !phone) {
+      submittingRef.current = false;
+      return;
+    }
 
     const { isDq, dqReason } = readinessDq();
     const leadStatus = isDq ? "disqualified" : "qualified";
@@ -449,6 +465,7 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
       });
     } finally {
       setIsSubmitting(false);
+      submittingRef.current = false;
     }
   };
 

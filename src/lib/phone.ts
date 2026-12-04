@@ -27,14 +27,6 @@ export function countryFromTimezone(timezone?: string): CountryCode {
   return TZ_COUNTRIES.find(([prefix]) => timezone?.startsWith(prefix))?.[1] ?? "US";
 }
 
-export function browserTimezone(): string | undefined {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone;
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * The number in E.164 (+15555550123), or undefined when it is not a real, dialable number.
  * A number typed with + or 00 keeps its own country code; one without takes the country of

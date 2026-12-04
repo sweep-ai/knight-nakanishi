@@ -5,7 +5,7 @@ import { APPLICANT_STORAGE_KEY, CAL_LINK, funnelEvent } from "@/config/funnel";
 import { trackMeta } from "@/lib/metaPixel";
 import { getSessionId, trackEvent } from "@/lib/sweep";
 import { sendReliably } from "@/lib/outbox";
-import { browserTimezone } from "@/lib/phone";
+import { browserTimezone } from "@/lib/timezone";
 
 const CAL_ORIGIN = "https://app.cal.com";
 const CAL_NAMESPACE = "coaching-gameplan-call";
