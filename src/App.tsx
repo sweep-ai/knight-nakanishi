@@ -4,6 +4,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { flushOutbox } from "@/lib/outbox";
 import Index from "./pages/Index";
 import Whop from "./pages/Whop";
 import { FilipinaLanding, ThaiLaoLanding } from "./pages/AudienceLandings";
@@ -32,6 +33,9 @@ const ScrollToTop = () => {
 
   return null;
 };
+
+// Resend any lead a previous visit could not deliver.
+if (typeof window !== "undefined") flushOutbox();
 
 const App = () => (
   <QueryClientProvider client={queryClient}>

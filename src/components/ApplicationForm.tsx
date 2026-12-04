@@ -11,6 +11,8 @@ import { APPLICANT_STORAGE_KEY, FORM_ID, funnelEvent } from "@/config/funnel";
 import { trackMeta } from "@/lib/metaPixel";
 import CalBookingEmbed, { preloadCalBooking } from "@/components/CalBookingEmbed";
 import { getSessionId, getUtm, trackEvent } from "@/lib/sweep";
+import { browserTimezone, toE164 } from "@/lib/phone";
+import { sendReliably } from "@/lib/outbox";
 import {
   findOption,
   getQuizSteps,
@@ -147,11 +149,22 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
     setStepIndex((i) => Math.max(i - 1, 0));
   };
 
+  /** The contact phone in E.164, or undefined if it is not a real number. */
+  const contactPhone = () => toE164(answers.phone, browserTimezone());
+
   const validateContact = () => {
-    if (!answers.name.trim() || !EMAIL_RE.test(answers.email.trim()) || answers.phone.replace(/\D/g, "").length < 10) {
+    if (!answers.name.trim() || !EMAIL_RE.test(answers.email.trim())) {
       toast({
         title: "Almost there",
-        description: "Enter a valid name, email, and phone number.",
+        description: "Enter a valid name and email.",
+        variant: "destructive",
+      });
+      return false;
+    }
+    if (!contactPhone()) {
+      toast({
+        title: "Check your phone number",
+        description: "Enter a real mobile number. Outside the US or Canada? Start with your country code, e.g. +61 412 345 678.",
         variant: "destructive",
       });
       return false;
@@ -309,6 +322,7 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateContact()) return;
+    const phone = contactPhone() as string;
 
     const { isDq, dqReason } = readinessDq();
     const leadStatus = isDq ? "disqualified" : "qualified";
@@ -352,28 +366,26 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
         JSON.stringify({
           name: answers.name.trim(),
           email: answers.email.trim(),
-          phone: answers.phone.trim(),
+          phone,
           leadStatus,
         })
       );
 
       trackMeta("Lead", {
         email: answers.email.trim(),
-        phone: answers.phone.trim(),
+        phone,
         name: answers.name.trim(),
       });
 
-      // Server proxies Sweep + Zapier + GHL (avoids browser CORS / empty Zapier bodies)
-      // Not awaited: the calendar shows right away while the lead saves. keepalive lets the
-      // request finish even if they book and leave quickly.
-      void fetch("/api/quiz-submit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        keepalive: true,
-        body: JSON.stringify({
+      // Server proxies Sweep and CloseLoop (avoids browser CORS). Not awaited: the calendar shows
+      // right away. The outbox keeps the lead on this device and resends it until the server
+      // confirms, including on the next visit if the connection drops now.
+      sendReliably(
+        "/api/quiz-submit",
+        {
           name: answers.name.trim(),
           email: answers.email.trim(),
-          phone: answers.phone.trim(),
+          phone,
           social: answers.social.trim(),
           occupation: answers.occupation.trim(),
           age: answers.age.trim(),
@@ -381,6 +393,7 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
           leadStatus,
           dqReason,
           formId: FORM_ID,
+          timezone: browserTimezone(),
           visitorId,
           sessionId,
           idempotencyKey,
@@ -397,14 +410,9 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
           utm: getUtm(),
           pageUrl: typeof window !== "undefined" ? window.location.href : undefined,
           pageTitle: typeof document !== "undefined" ? document.title : undefined,
-        }),
-      })
-        .then(async (submitRes) => {
-          const detail = await submitRes.json().catch(() => ({}));
-          if (!submitRes.ok) console.error("quiz-submit:", detail);
-          else console.info("quiz-submit results:", detail);
-        })
-        .catch((error) => console.error("quiz-submit:", error));
+        },
+        idempotencyKey
+      );
 
       if (QUIZ_SHEET_WEB_APP_URL) {
         void fetch(QUIZ_SHEET_WEB_APP_URL, {
@@ -414,7 +422,7 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
           body: JSON.stringify({
             name: answers.name.trim(),
             email: answers.email.trim(),
-            phone: answers.phone.trim(),
+            phone,
             social: answers.social.trim(),
             occupation: answers.occupation.trim(),
             age: answers.age.trim(),

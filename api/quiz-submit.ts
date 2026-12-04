@@ -1,8 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { closeLoopPost, flatFields, type CloseLoopResult } from "./_closeloop.js";
+import { enqueueCloseLoop, flatFields, needsClientRetry, toE164 } from "./_closeloop.js";
 
-const GHL_BASE = "https://services.leadconnectorhq.com";
-const GHL_VERSION = "2021-07-28";
 const WARM_LEAD_TAG = "warm lead";
 
 function env(name: string, fallback = ""): string {
@@ -16,11 +14,10 @@ function sweepConfig() {
   };
 }
 
-function zapierUrl() {
-  return env("ZAPIER_WEBHOOK_URL") || env("VITE_ZAPIER_WEBHOOK_URL");
-}
-
-function splitName(fullName: string): { firstName?: string; lastName?: string } {
+function splitName(fullName: string): {
+  firstName?: string;
+  lastName?: string;
+} {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return {};
   if (parts.length === 1) return { firstName: parts[0] };
@@ -39,6 +36,7 @@ type QuizSubmitBody = {
   leadStatus?: string;
   dqReason?: string | null;
   formId?: string;
+  timezone?: string;
   visitorId?: string;
   sessionId?: string;
   idempotencyKey?: string;
@@ -119,8 +117,7 @@ function quizAnswerFields(body: QuizSubmitBody): Record<string, string> {
     const { prompt, label } = answerPair(qa[key]);
     if (prompt && label) answers[prompt] = label;
   }
-  const prior =
-    body.priorAttempts || (typeof qa.priorAttempts === "string" ? qa.priorAttempts : "");
+  const prior = body.priorAttempts || (typeof qa.priorAttempts === "string" ? qa.priorAttempts : "");
   if (prior.trim()) answers["What have you tried before?"] = prior.trim();
   const age = body.age || (typeof qa.age === "string" ? qa.age : "");
   if (age.trim()) answers.Age = age.trim();
@@ -175,9 +172,10 @@ async function forwardSweepWebhook(body: QuizSubmitBody) {
 // CloseLoop AI setter: every full quiz submit starts in "not_booked".
 // Qualified leads see the calendar next; if they book, /api/closeloop-booked moves them to "booked".
 // Disqualified leads never see the calendar, so the AI is told via context and speaks with them by text.
-async function forwardCloseLoop(body: QuizSubmitBody): Promise<CloseLoopResult> {
-  const phone = body.phone?.trim();
-  if (!phone) return { skipped: true, reason: "phone missing" };
+async function forwardCloseLoop(body: QuizSubmitBody) {
+  // The form already sends E.164; normalizing again covers older cached pages.
+  const phone = toE164(body.phone, body.timezone) || body.phone?.trim();
+  if (!phone) return { skipped: true as const, reason: "phone missing" };
 
   const qualified = body.leadStatus === "qualified";
   const { firstName, lastName } = splitName(body.name || "");
@@ -192,115 +190,29 @@ async function forwardCloseLoop(body: QuizSubmitBody): Promise<CloseLoopResult> 
     1000
   );
 
-  return closeLoopPost("/leads/inbound", {
-    phone,
-    first_name: firstName,
-    last_name: lastName,
-    email: body.email?.trim() || undefined,
-    source: `Funnel quiz – ${body.formId || "root-quiz"}`,
-    scenario: "not_booked",
-    fields,
-    context: flatFields(
-      {
-        lead_status: qualified ? "qualified" : "not qualified",
-        calendar_shown: qualified ? "yes, saw the booking calendar but has not booked yet" : "no, did not get access to the booking calendar",
-        not_qualified_reason: qualified ? undefined : body.dqReason || undefined,
-      },
-      500
-    ),
+  return enqueueCloseLoop({
+    path: "/leads/inbound",
+    key: `inbound_${phone}_${body.idempotencyKey || body.sessionId || ""}`,
+    body: {
+      phone,
+      first_name: firstName,
+      last_name: lastName,
+      email: body.email?.trim() || undefined,
+      source: `Funnel quiz – ${body.formId || "root-quiz"}`,
+      scenario: "not_booked",
+      fields,
+      context: flatFields(
+        {
+          lead_status: qualified ? "qualified" : "not qualified",
+          calendar_shown: qualified
+            ? "yes, saw the booking calendar but has not booked yet"
+            : "no, did not get access to the booking calendar",
+          not_qualified_reason: qualified ? undefined : body.dqReason || undefined,
+        },
+        500
+      ),
+    },
   });
-}
-
-async function forwardZapier(body: QuizSubmitBody) {
-  const url = zapierUrl();
-  if (!url) return { skipped: true, reason: "ZAPIER_WEBHOOK_URL missing" };
-
-  const payload = {
-    name: body.name || "",
-    email: body.email || "",
-    phone: body.phone || "",
-    social: body.social || "",
-    occupation: body.occupation || "",
-    age: body.age || "",
-    priorAttempts: body.priorAttempts || "",
-    culturalFoods: body.culturalFoods || "",
-    culturalFoods_code: body.culturalFoods_code || "",
-    situation: body.situation || "",
-    situation_code: body.situation_code || "",
-    goal: body.goal || "",
-    goal_code: body.goal_code || "",
-    readiness: body.readiness || "",
-    readiness_code: body.readiness_code || "",
-    leadStatus: body.leadStatus || "",
-    dqReason: body.dqReason ?? null,
-    timestamp: new Date().toISOString(),
-  };
-
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const text = await res.text().catch(() => "");
-  return { ok: res.ok, status: res.status, body: text.slice(0, 500) };
-}
-
-async function forwardGhl(body: QuizSubmitBody) {
-  const token = env("GHL_INTEGRATION_TOKEN");
-  const locationId = env("GHL_LOCATION_ID");
-  if (!token || !locationId) {
-    return { skipped: true, reason: "GHL_INTEGRATION_TOKEN or GHL_LOCATION_ID missing" };
-  }
-
-  const email = body.email?.trim();
-  const phone = body.phone?.trim();
-  const name = body.name?.trim() || "";
-  if (!email && !phone) return { skipped: true, reason: "email/phone missing" };
-
-  const { firstName, lastName } = splitName(name);
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    Version: GHL_VERSION,
-    Accept: "application/json",
-    "Content-Type": "application/json",
-  };
-
-  const upsertRes = await fetch(`${GHL_BASE}/contacts/upsert`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      locationId,
-      name: name || undefined,
-      firstName,
-      lastName,
-      email: email || undefined,
-      phone: phone || undefined,
-      source: "quiz",
-    }),
-  });
-  const upsertJson = (await upsertRes.json().catch(() => ({}))) as {
-    contact?: { id?: string };
-    new?: boolean;
-  };
-  if (!upsertRes.ok || !upsertJson.contact?.id) {
-    return { ok: false, status: upsertRes.status, data: upsertJson };
-  }
-
-  const contactId = upsertJson.contact.id;
-  const tagRes = await fetch(`${GHL_BASE}/contacts/${contactId}/tags`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ tags: [WARM_LEAD_TAG] }),
-  });
-  const tagJson = await tagRes.json().catch(() => ({}));
-  return {
-    ok: tagRes.ok,
-    status: tagRes.status,
-    contactId,
-    new: upsertJson.new ?? null,
-    tag: WARM_LEAD_TAG,
-    tagData: tagJson,
-  };
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -323,7 +235,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   // Partial lead (Instagram slide, before contact info): Sweep webhook only.
-  // No form_submit event, Zapier or GHL yet, those need email/phone and fire on the full submit.
+  // No form_submit event or CloseLoop yet, those need email/phone and fire on the full submit.
   if (body.partial) {
     if (!body.social?.trim()) {
       return res.status(400).json({ error: "social required for partial submit" });
@@ -349,14 +261,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ok: false,
       error: e instanceof Error ? e.message : "sweep webhook failed",
     })),
-    zapier: await forwardZapier(body).catch((e) => ({
-      ok: false,
-      error: e instanceof Error ? e.message : "zapier failed",
-    })),
-    ghl: await forwardGhl(body).catch((e) => ({
-      ok: false,
-      error: e instanceof Error ? e.message : "ghl failed",
-    })),
     closeLoop: await forwardCloseLoop(body).catch((e) => ({
       ok: false,
       error: e instanceof Error ? e.message : "closeloop failed",
@@ -365,5 +269,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   console.log("quiz-submit results", JSON.stringify(results));
 
+  if (!body.partial && needsClientRetry(results.closeLoop)) {
+    // Neither the queue nor CloseLoop took the lead: the browser outbox resends it.
+    console.error("CLOSELOOP_NOT_DELIVERED asking browser to retry", JSON.stringify(results.closeLoop));
+    return res.status(503).json({ ok: false, retry: true, results });
+  }
   return res.status(200).json({ ok: true, results });
 }

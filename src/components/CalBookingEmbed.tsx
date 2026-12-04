@@ -4,6 +4,8 @@ import { useNavigate } from "react-router-dom";
 import { APPLICANT_STORAGE_KEY, CAL_LINK, funnelEvent } from "@/config/funnel";
 import { trackMeta } from "@/lib/metaPixel";
 import { getSessionId, trackEvent } from "@/lib/sweep";
+import { sendReliably } from "@/lib/outbox";
+import { browserTimezone } from "@/lib/phone";
 
 const CAL_ORIGIN = "https://app.cal.com";
 const CAL_NAMESPACE = "coaching-gameplan-call";
@@ -106,24 +108,24 @@ const CalBookingEmbed = () => {
       } catch (error) {
         console.error("booking tracking:", error);
       }
-      // Move the lead to CloseLoop's "booked" scenario. keepalive survives the route change.
+      // Move the lead to CloseLoop's "booked" scenario. The outbox resends it until the server confirms.
       try {
         const applicant = readApplicant();
         const data = e?.detail?.data;
         if (applicant.phone) {
-          void fetch("/api/closeloop-booked", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            keepalive: true,
-            body: JSON.stringify({
+          const callStart = typeof data?.startTime === "string" ? data.startTime : undefined;
+          sendReliably(
+            "/api/closeloop-booked",
+            {
               name: applicant.name,
               email: applicant.email,
               phone: applicant.phone,
-              callStart: typeof data?.startTime === "string" ? data.startTime : undefined,
+              callStart,
               callEnd: typeof data?.endTime === "string" ? data.endTime : undefined,
-              timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-            }),
-          }).catch((error) => console.error("closeloop-booked:", error));
+              timezone: browserTimezone(),
+            },
+            `closeloop_booked_${applicant.phone}_${callStart ?? ""}`
+          );
         }
       } catch (error) {
         console.error("closeloop-booked:", error);

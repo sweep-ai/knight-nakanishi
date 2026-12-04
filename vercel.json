@@ -1,5 +1,19 @@
 {
   "rewrites": [
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
-  ]
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "functions": {
+    "api/closeloop-deliver.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "closeloop-leads",
+          "retryAfterSeconds": 60
+        }
+      ]
+    }
+  }
 }
