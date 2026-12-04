@@ -287,11 +287,11 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
     const visitorId =
       typeof localStorage !== "undefined" ? localStorage.getItem("sweep_visitor_id") || undefined : undefined;
 
-    void fetch("/api/quiz-submit", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      keepalive: true,
-      body: JSON.stringify({
+    // Same outbox as the full submit, so a dropped connection here still reaches Sweep.
+    const partialKey = `partial_${sessionId}_${FORM_ID}_${social.toLowerCase()}`;
+    sendReliably(
+      "/api/quiz-submit",
+      {
         partial: true,
         social,
         occupation: answers.occupation.trim(),
@@ -300,16 +300,18 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
         leadStatus: "partial",
         dqReason,
         formId: FORM_ID,
+        stepReached: funnelEvent.quizStep(stepIndex + 1),
         visitorId,
         sessionId,
-        idempotencyKey: `partial_${sessionId}_${FORM_ID}_${social.toLowerCase()}`,
+        idempotencyKey: partialKey,
         quizAnswers: { culturalFoods, situation, goal, readiness, priorAttempts: prior.text, priorAttempts_codes: prior.codes },
         notes: `partial. Goal: ${goal.label}. Readiness: ${readiness.label}. Instagram: ${social}.`,
         utm: getUtm(),
         pageUrl: typeof window !== "undefined" ? window.location.href : undefined,
         pageTitle: typeof document !== "undefined" ? document.title : undefined,
-      }),
-    }).catch((error) => console.error("quiz partial:", error));
+      },
+      partialKey
+    );
   };
 
   const handleSocialContinue = () => {
@@ -409,6 +411,7 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
           leadStatus,
           dqReason,
           formId: FORM_ID,
+          stepReached: funnelEvent.formSubmit,
           timezone: browserTimezone(),
           visitorId,
           sessionId,

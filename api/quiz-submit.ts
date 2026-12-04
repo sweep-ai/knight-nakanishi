@@ -36,6 +36,8 @@ type QuizSubmitBody = {
   leadStatus?: string;
   dqReason?: string | null;
   formId?: string;
+  /** Sweep step event_name the visitor had reached when this was sent. */
+  stepReached?: string;
   timezone?: string;
   visitorId?: string;
   sessionId?: string;
@@ -109,7 +111,7 @@ async function forwardSweepEvent(body: QuizSubmitBody) {
   return { ok: res.ok, status: res.status, data };
 }
 
-/** Quiz answers keyed by readable question text (used by the Sweep webhook and CloseLoop). */
+/** Quiz answers keyed by readable question text (used by the Sweep lead and CloseLoop). */
 function quizAnswerFields(body: QuizSubmitBody): Record<string, string> {
   const qa = body.quizAnswers || {};
   const answers: Record<string, string> = {};
@@ -129,44 +131,50 @@ function quizAnswerFields(body: QuizSubmitBody): Record<string, string> {
   return answers;
 }
 
-async function forwardSweepWebhook(body: QuizSubmitBody) {
-  const url = env("SWEEP_WEBHOOK_URL");
-  if (!url) return { skipped: true, reason: "SWEEP_WEBHOOK_URL missing" };
+// Sweep OS lead (Client Board). Called on the Instagram slide (partial) and again on the full submit.
+// Both calls carry the same session_id/visitor_id and the full answer set so far, so Sweep merges them
+// into one capture: quiz_answers is replaced wholesale on each call, never key-merged.
+async function forwardSweepLead(body: QuizSubmitBody) {
+  const { apiBase, funnelId } = sweepConfig();
+  if (!funnelId) return { skipped: true as const, reason: "FUNNEL_ID missing" };
 
   const { firstName, lastName } = splitName(body.name || "");
-  const answers = quizAnswerFields(body);
-
-  const payload = definedFields({
+  const { Notes: _notes, ...answers } = quizAnswerFields(body);
+  const utm = body.utm && Object.values(body.utm).some((value) => value?.trim()) ? body.utm : undefined;
+  const contact = definedFields({
     name: body.name,
     first_name: firstName,
     last_name: lastName,
     email: body.email,
-    phone: body.phone,
+    phone: body.partial ? undefined : toE164(body.phone, body.timezone) || body.phone,
     instagram: body.social,
-    visitor_id: body.visitorId,
-    session_id: body.sessionId,
-    utm_source: body.utm?.source,
-    utm_medium: body.utm?.medium,
-    utm_campaign: body.utm?.campaign,
-    utm_term: body.utm?.term,
-    utm_content: body.utm?.content,
-    ...answers,
   });
 
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    Accept: "application/json",
-    "User-Agent": "KnightFitFunnel/1.0",
-  };
-  if (body.idempotencyKey) headers["Idempotency-Key"] = body.idempotencyKey;
-
-  const res = await fetch(url, {
+  const res = await fetch(`${apiBase}/funnels/leads`, {
     method: "POST",
-    headers,
-    body: JSON.stringify(payload),
+    headers: { "Content-Type": "application/json", "User-Agent": "KnightFitFunnel/1.0" },
+    body: JSON.stringify({
+      funnel_id: funnelId,
+      session_id: body.sessionId,
+      visitor_id: body.visitorId,
+      ...contact,
+      source: "quiz",
+      funnel_step_reached: body.stepReached || (body.partial ? undefined : "form_submit"),
+      quiz_answers: answers,
+      ...(utm ? { utm } : {}),
+      // Notes are appended on every update, so only the full submit writes one.
+      ...(!body.partial && body.notes ? { notes: body.notes } : {}),
+    }),
   });
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok, status: res.status, data };
+}
+
+/** True when Sweep did not take the lead for a reason a resend can fix (outage, network, 5xx). */
+function sweepNeedsRetry(outcome: { ok?: boolean; status?: number; skipped?: boolean; error?: string }): boolean {
+  if (outcome.skipped || outcome.ok) return false;
+  if (typeof outcome.status !== "number") return true; // threw before a response
+  return outcome.status >= 500 || outcome.status === 408 || outcome.status === 429;
 }
 
 // CloseLoop AI setter: every full quiz submit starts in "not_booked".
@@ -234,18 +242,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: "Invalid JSON body" });
   }
 
-  // Partial lead (Instagram slide, before contact info): Sweep webhook only.
+  // Partial lead (Instagram slide, before contact info): Sweep lead only.
   // No form_submit event or CloseLoop yet, those need email/phone and fire on the full submit.
   if (body.partial) {
     if (!body.social?.trim()) {
       return res.status(400).json({ error: "social required for partial submit" });
     }
-    const sweepWebhook = await forwardSweepWebhook(body).catch((e) => ({
+    const sweepLead = await forwardSweepLead(body).catch((e) => ({
       ok: false,
-      error: e instanceof Error ? e.message : "sweep webhook failed",
+      error: e instanceof Error ? e.message : "sweep lead failed",
     }));
-    console.log("quiz-submit partial results", JSON.stringify({ sweepWebhook }));
-    return res.status(200).json({ ok: true, partial: true, results: { sweepWebhook } });
+    console.log("quiz-submit partial results", JSON.stringify({ sweepLead }));
+    if (sweepNeedsRetry(sweepLead)) {
+      console.error("SWEEP_LEAD_NOT_DELIVERED asking browser to retry", JSON.stringify(sweepLead));
+      return res.status(503).json({ ok: false, retry: true, partial: true, results: { sweepLead } });
+    }
+    return res.status(200).json({ ok: true, partial: true, results: { sweepLead } });
   }
 
   if (!body.email?.trim() && !body.phone?.trim()) {
@@ -257,9 +269,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ok: false,
       error: e instanceof Error ? e.message : "sweep event failed",
     })),
-    sweepWebhook: await forwardSweepWebhook(body).catch((e) => ({
+    sweepLead: await forwardSweepLead(body).catch((e) => ({
       ok: false,
-      error: e instanceof Error ? e.message : "sweep webhook failed",
+      error: e instanceof Error ? e.message : "sweep lead failed",
     })),
     closeLoop: await forwardCloseLoop(body).catch((e) => ({
       ok: false,
@@ -269,9 +281,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   console.log("quiz-submit results", JSON.stringify(results));
 
-  if (!body.partial && needsClientRetry(results.closeLoop)) {
-    // Neither the queue nor CloseLoop took the lead: the browser outbox resends it.
-    console.error("CLOSELOOP_NOT_DELIVERED asking browser to retry", JSON.stringify(results.closeLoop));
+  // The browser outbox resends on 503. A resend is safe: the CloseLoop queue drops a repeated
+  // idempotency key, the Sweep event is keyed too, and Sweep merges a repeated lead into one capture.
+  const closeLoopRetry = needsClientRetry(results.closeLoop);
+  const sweepRetry = sweepNeedsRetry(results.sweepLead);
+  if (closeLoopRetry || sweepRetry) {
+    if (closeLoopRetry) console.error("CLOSELOOP_NOT_DELIVERED asking browser to retry", JSON.stringify(results.closeLoop));
+    if (sweepRetry) console.error("SWEEP_LEAD_NOT_DELIVERED asking browser to retry", JSON.stringify(results.sweepLead));
     return res.status(503).json({ ok: false, retry: true, results });
   }
   return res.status(200).json({ ok: true, results });
