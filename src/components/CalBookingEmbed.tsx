@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { APPLICANT_STORAGE_KEY, CAL_LINK, funnelEvent } from "@/config/funnel";
-import { trackMeta } from "@/lib/metaPixel";
 import { getSessionId, trackEvent } from "@/lib/sweep";
 import { sendReliably } from "@/lib/outbox";
 import { browserTimezone } from "@/lib/timezone";
@@ -104,7 +103,7 @@ const CalBookingEmbed = () => {
       try {
         const sessionId = getSessionId();
         void trackEvent(funnelEvent.callBooked, { page_id: "booking" }, `${funnelEvent.callBooked}_${sessionId}`);
-        trackMeta("Schedule");
+        // Schedule is fired by Cal.com's Meta Pixel app, not here. A second fire double-counts the booking.
       } catch (error) {
         console.error("booking tracking:", error);
       }
