@@ -80,7 +80,10 @@ const resultVideos = [
 
 const extraYtIds = ["AcQIp0mGLr4"];
 
+const CONFIRM_SMS_HREF = `sms:+19492830088?&body=${encodeURIComponent("Hey! I'm locking in my call")}`;
+
 const lockInSteps = [
+  "Tap the Confirm My Call button at the top of this page and send the text. Your call is not locked in until you do",
   "Add this call to your calendar now so it does not get buried or forgotten",
   "Find a quiet spot where you can talk for the full call without distractions",
   "Watch the video below beforehand so the call moves straight into your plan, not the basics",
@@ -104,6 +107,11 @@ const PostBookingPage = () => {
       { page_id: "post-booking" },
       `${funnelEvent.postBookingView}_${sessionId}`
     );
+    // Land at the top so the Confirm My Call button is in view, even if the
+    // browser tries to restore an old scroll position or the booking embed left focus lower down.
+    if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    const topFrame = requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: "auto" }));
     document.title = "Confirm your call | Knight Nakanishi Fitness";
     let robots = document.querySelector('meta[name="robots"]');
     if (!robots) {
@@ -112,6 +120,10 @@ const PostBookingPage = () => {
       document.head.appendChild(robots);
     }
     robots.setAttribute("content", "noindex, nofollow");
+    return () => {
+      cancelAnimationFrame(topFrame);
+      if ("scrollRestoration" in window.history) window.history.scrollRestoration = "auto";
+    };
   }, []);
 
   return (
@@ -120,11 +132,22 @@ const PostBookingPage = () => {
         <div className="max-w-2xl mx-auto space-y-8">
           <header className="text-center space-y-3">
             <h1 className="font-display text-4xl sm:text-5xl md:text-6xl font-black uppercase tracking-tight leading-none">
-              Your Call Is <span className="text-primary">Confirmed</span>
+              Your Call Is <span className="text-primary">Not Yet Confirmed</span>
             </h1>
             <p className="text-base sm:text-lg md:text-xl text-accent font-bold">
-              Complete the steps below to prepare for your transformation call
+              Complete the steps below to lock things in
             </p>
+            <div className="pt-12 sm:pt-16">
+              <a
+                href={CONFIRM_SMS_HREF}
+                className="inline-flex w-full sm:w-auto sm:min-w-[360px] items-center justify-center whitespace-nowrap rounded-full bg-primary px-10 py-5 text-lg sm:text-xl font-bold uppercase tracking-wider text-primary-foreground animate-soft-glow transition hover:opacity-90"
+              >
+                Confirm My Call
+              </a>
+              <p className="mt-6 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                Tapping this opens a pre-written text to our team. Hit send and your call is locked in. Then watch for our <span className="text-accent font-semibold">email</span>, <span className="text-accent font-semibold">texts</span>, and a quick <span className="text-accent font-semibold">phone call</span> to finalize your time. Questions? <a href="mailto:info@knightfit.io" className="text-accent hover:underline">info@knightfit.io</a>.
+              </p>
+            </div>
           </header>
 
           <div>
@@ -135,21 +158,13 @@ const PostBookingPage = () => {
             <div className="overflow-hidden rounded-sm border border-border bg-card">
               <WistiaPlayer playerColor="CCAA66" mediaId="q64tsjd34l" aspect={16 / 9} />
             </div>
-            <div className="mt-6 bg-card border-l-4 border-accent rounded-sm p-5 sm:p-6">
-              <p className="text-sm sm:text-base text-foreground font-medium mb-2">
-                After completing the video resources below
-              </p>
-              <p className="text-xs sm:text-sm text-muted-foreground">
-                Check your <span className="text-accent font-semibold">email</span> and <span className="text-accent font-semibold">text messages</span> for confirmation details and expect a <span className="text-accent font-semibold">phone call</span> to finalize your call time. If you don&apos;t see the confirmation, check your spam folder or contact us at <a href="mailto:info@knightfit.io" className="text-accent hover:underline">info@knightfit.io</a>.
-              </p>
-            </div>
           </div>
 
           <section>
             <StepPill n={2} />
             <div className="bg-card rounded-lg p-5 sm:p-8">
             <h2 className="font-display text-2xl sm:text-3xl md:text-4xl uppercase tracking-wide mb-6">
-              Before the call, <span className="text-gold">lock in your spot</span>
+              Confirm your call, <span className="text-gold">lock in your spot</span>
             </h2>
             <ul className="space-y-4 mb-6">
               {lockInSteps.map((step) => (
