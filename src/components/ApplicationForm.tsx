@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { ArrowLeft, ArrowRight, Check, Loader2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
@@ -19,6 +18,7 @@ import {
   type ChoiceStep,
   type MultiStep,
   type QuizVariant,
+  whyNowField,
 } from "@/data/applicationForm";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -27,6 +27,7 @@ type Answers = {
   culturalFoods: string;
   situation: string;
   goal: string;
+  whyNow: string;
   readiness: string;
   priorAttempts: string[];
   occupation: string;
@@ -41,6 +42,7 @@ const emptyAnswers: Answers = {
   culturalFoods: "",
   situation: "",
   goal: "",
+  whyNow: "",
   readiness: "",
   priorAttempts: [],
   occupation: "",
@@ -208,19 +210,6 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
     goNext();
   };
 
-  const handleGoalContinue = () => {
-    if (!answers.goal.trim()) {
-      toast({
-        title: "One more thing",
-        description: "Tell us your main goal for the next 6 months.",
-        variant: "destructive",
-      });
-      return;
-    }
-    markStarted();
-    goNext();
-  };
-
   // Selected prior-attempt options as labels (joined for CRM/sheet fields) and codes.
   const priorAttemptsAnswer = () => {
     const s = steps.find((st): st is MultiStep => st.id === "priorAttempts");
@@ -229,18 +218,14 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
     return { prompt: s?.prompt ?? "priorAttempts", codes, text: labels.join(", ") };
   };
 
-  const goalAnswer = () => {
-    const s = steps.find((st) => st.id === "goal");
-    const text = answers.goal.trim();
-    return { prompt: s?.prompt ?? "goal", code: "", label: text };
-  };
+  const whyNowAnswer = () => ({ prompt: whyNowField.prompt, code: "", label: answers.whyNow.trim() });
 
   const handleOccupationContinue = () => {
     const age = Number(answers.age.trim());
-    if (!answers.age.trim() || !answers.occupation.trim() || !Number.isFinite(age)) {
+    if (!answers.age.trim() || !answers.occupation.trim() || !answers.whyNow.trim() || !Number.isFinite(age)) {
       toast({
         title: "A little more detail",
-        description: "Add your age and what you do for work.",
+        description: "Add your age, what you do for work, and why now is the right time.",
         variant: "destructive",
       });
       return;
@@ -281,7 +266,8 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
     const { dqReason } = readinessDq();
     const culturalFoods = labeled("culturalFoods");
     const situation = labeled("situation");
-    const goal = goalAnswer();
+    const goal = labeled("goal");
+    const whyNow = whyNowAnswer();
     const prior = priorAttemptsAnswer();
     const readiness = labeled("readiness");
     const visitorId =
@@ -304,8 +290,8 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
         visitorId,
         sessionId,
         idempotencyKey: partialKey,
-        quizAnswers: { culturalFoods, situation, goal, readiness, priorAttempts: prior.text, priorAttempts_codes: prior.codes },
-        notes: `partial. Goal: ${goal.label}. Readiness: ${readiness.label}. Instagram: ${social}.`,
+        quizAnswers: { culturalFoods, situation, goal, whyNow, readiness, priorAttempts: prior.text, priorAttempts_codes: prior.codes },
+        notes: `partial. Goal: ${goal.label}. Why now: ${whyNow.label}. Readiness: ${readiness.label}. Instagram: ${social}.`,
         utm: getUtm(),
         pageUrl: typeof window !== "undefined" ? window.location.href : undefined,
         pageTitle: typeof document !== "undefined" ? document.title : undefined,
@@ -347,7 +333,8 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
 
     const culturalFoods = labeled("culturalFoods");
     const situation = labeled("situation");
-    const goal = goalAnswer();
+    const goal = labeled("goal");
+    const whyNow = whyNowAnswer();
     const prior = priorAttemptsAnswer();
     const readiness = labeled("readiness");
 
@@ -355,6 +342,7 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
       culturalFoods,
       situation,
       goal,
+      whyNow,
       readiness,
       priorAttempts: prior.text,
       priorAttempts_codes: prior.codes,
@@ -417,13 +405,14 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
           sessionId,
           idempotencyKey,
           quizAnswers,
-          notes: `${leadStatus}. Goal: ${goal.label}. Tried: ${prior.text}. Readiness: ${readiness.label}. Work: ${answers.occupation.trim()}.`,
+          notes: `${leadStatus}. Goal: ${goal.label}. Why now: ${whyNow.label}. Tried: ${prior.text}. Readiness: ${readiness.label}. Work: ${answers.occupation.trim()}.`,
           culturalFoods: culturalFoods.label,
           culturalFoods_code: culturalFoods.code,
           situation: situation.label,
           situation_code: situation.code,
           goal: goal.label,
           goal_code: goal.code,
+          whyNow: whyNow.label,
           readiness: readiness.label,
           readiness_code: readiness.code,
           utm: getUtm(),
@@ -447,6 +436,7 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
             age: answers.age.trim(),
             priorAttempts: prior.text,
             goal: goal.label,
+            whyNow: whyNow.label,
             situation: situation.code,
             readiness: readiness.code,
             leadStatus,
@@ -575,22 +565,6 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
         </div>
       )}
 
-      {step.type === "text" && (
-        <div className="space-y-4 sm:space-y-6">
-          <Textarea
-            id={step.id}
-            placeholder={step.placeholder}
-            value={answers.goal}
-            onChange={(e) => setAnswers({ ...answers, goal: e.target.value })}
-            className="min-h-36 rounded-2xl bg-white/[0.03] border-white/10 p-4 focus:border-primary focus-visible:ring-0 focus-visible:ring-offset-0 text-sm sm:text-base"
-          />
-          <Button type="button" variant="hero" size="xl" className="w-full rounded-2xl font-display" onClick={handleGoalContinue}>
-            Continue
-            <ArrowRight className="w-4 h-4 ml-2" />
-          </Button>
-        </div>
-      )}
-
       {step.type === "multi" && (
         <div className="space-y-3 sm:space-y-4">
           <p className="-mt-3 sm:-mt-5 mb-2 text-center text-xs sm:text-sm uppercase tracking-wider text-accent/80">
@@ -655,6 +629,18 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
               placeholder="Student, nurse, business owner..."
               value={answers.occupation}
               onChange={(e) => setAnswers({ ...answers, occupation: e.target.value })}
+              className="h-12 rounded-xl bg-white/[0.03] border-white/10 px-4 focus:border-primary focus-visible:ring-0 focus-visible:ring-offset-0 text-sm sm:text-base"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor={whyNowField.id} className="text-xs sm:text-sm font-medium uppercase tracking-wider">
+              {whyNowField.prompt}
+            </Label>
+            <Input
+              id={whyNowField.id}
+              placeholder={whyNowField.placeholder}
+              value={answers.whyNow}
+              onChange={(e) => setAnswers({ ...answers, whyNow: e.target.value })}
               className="h-12 rounded-xl bg-white/[0.03] border-white/10 px-4 focus:border-primary focus-visible:ring-0 focus-visible:ring-offset-0 text-sm sm:text-base"
             />
           </div>
