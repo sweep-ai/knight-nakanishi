@@ -54,9 +54,11 @@ const QuizHeroSection = ({ variant = "default", headline, subheadline }: QuizHer
 
       {/* Content */}
       <div className="container relative z-10 px-4 sm:px-6 pt-2 sm:pt-8 pb-4 sm:pb-8 md:py-10">
-        <div className="max-w-3xl mx-auto">
+        {/* Phones: logo, headline, then the quiz, so question 1 shows without scrolling.
+            The subheadline and video follow the quiz. Desktop keeps the original order. */}
+        <div className="max-w-3xl mx-auto flex flex-col">
           {/* Logo */}
-          <div className="flex justify-center -mb-4 sm:-mb-6 md:-mb-8 lg:-mb-9 xl:-mb-10">
+          <div className="order-1 flex justify-center -mb-2 sm:-mb-6 md:-mb-8 lg:-mb-9 xl:-mb-10">
             <button
               type="button"
               onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
@@ -66,12 +68,12 @@ const QuizHeroSection = ({ variant = "default", headline, subheadline }: QuizHer
               <img
                 src="/Logo.png"
                 alt="Knight Fit"
-                className="h-28 sm:h-36 md:h-44 lg:h-52 xl:h-56 w-auto object-contain"
+                className="h-20 sm:h-36 md:h-44 lg:h-52 xl:h-56 w-auto object-contain"
               />
             </button>
           </div>
           {/* Main headline — Problem + Solution + Outcome; Proof + Novelty + Objection Removal */}
-          <h1 className="font-display text-[1.9rem] sm:text-[3.25rem] md:text-[4.25rem] lg:text-[4.75rem] leading-[1.05] mb-4 sm:mb-5 animate-slide-up px-1 text-center max-w-[24ch] mx-auto">
+          <h1 className="order-2 font-display text-[1.9rem] sm:text-[3.25rem] md:text-[4.25rem] lg:text-[4.75rem] leading-[1.05] mb-4 sm:mb-5 animate-slide-up px-1 text-center max-w-[24ch] mx-auto">
             {headline ?? (isWhop ? (
               <>
                 A Method Built Around{" "}
@@ -87,7 +89,7 @@ const QuizHeroSection = ({ variant = "default", headline, subheadline }: QuizHer
           </h1>
 
           {/* Subheadline — specificity + social proof */}
-          <p className="text-base sm:text-lg md:text-xl text-foreground/80 max-w-2xl mx-auto mb-6 sm:mb-8 animate-slide-up px-4 text-center leading-relaxed" style={{ animationDelay: "0.2s" }}>
+          <p className="order-4 md:order-3 text-base sm:text-lg md:text-xl text-foreground/80 max-w-2xl mx-auto mb-6 sm:mb-8 animate-slide-up px-4 text-center leading-relaxed" style={{ animationDelay: "0.2s" }}>
             {subheadline ?? (isWhop ? (
               <>
                 Every diet told you to stop eating rice. I build your plan around pho, larb, tinola and whatever's on the table at Sunday dinner, so you're not stuck choosing between your goals and your family.
@@ -100,7 +102,7 @@ const QuizHeroSection = ({ variant = "default", headline, subheadline }: QuizHer
           </p>
 
           {/* VSL */}
-          <div className="video-frame relative w-full max-w-2xl mx-auto mb-6 sm:mb-8 animate-slide-up overflow-hidden rounded-sm border border-border shadow-2xl aspect-video bg-black" style={{ animationDelay: "0.3s" }}>
+          <div className="order-5 md:order-4 video-frame relative w-full max-w-2xl mx-auto mb-6 sm:mb-8 animate-slide-up overflow-hidden rounded-sm border border-border shadow-2xl aspect-video bg-black" style={{ animationDelay: "0.3s" }}>
             {isWhop ? (
               <WistiaPlayer playerColor="CCAA66" mediaId="hbt4xagwap" aspect={1.7777777777777777} />
             ) : (
@@ -135,7 +137,7 @@ const QuizHeroSection = ({ variant = "default", headline, subheadline }: QuizHer
             )}
           </div>
 
-          <div className="animate-slide-up max-w-2xl mx-auto" style={{ animationDelay: "0.4s" }}>
+          <div className="order-3 md:order-5 mb-8 md:mb-0 w-full animate-slide-up max-w-2xl mx-auto" style={{ animationDelay: "0.4s" }}>
             <h2 className="font-display text-3xl sm:text-4xl md:text-5xl text-center mb-6 leading-[1.04]">
              APPLY HERE<span className="text-gold"> In 2 Minutes</span>
             </h2>
