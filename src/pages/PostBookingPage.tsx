@@ -4,6 +4,7 @@ import { WistiaPlayer } from "@wistia/wistia-player-react";
 import Footer from "@/components/Footer";
 import { LazyWistiaCard } from "@/components/LazyWistiaCard";
 import { funnelEvent } from "@/config/funnel";
+import { replayMeta } from "@/lib/metaPixel";
 import { getSessionId, trackEvent } from "@/lib/sweep";
 import {
   Accordion,
@@ -101,6 +102,7 @@ const PostBookingPage = () => {
   const [watchedMethod, setWatchedMethod] = useState(false);
 
   useEffect(() => {
+    replayMeta("Schedule");
     const sessionId = getSessionId();
     void trackEvent(
       funnelEvent.postBookingView,
