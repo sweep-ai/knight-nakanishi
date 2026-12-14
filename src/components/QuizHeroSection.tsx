@@ -80,8 +80,10 @@ const QuizHeroSection = ({ variant = "default", headline, subheadline }: QuizHer
               </>
             ) : (
               <>
-                <span className="text-gold">Southeast Asians</span> drop{" "}
-                <span className="text-gold whitespace-nowrap">25+ lbs</span> without sacrificing their culture or food
+                <span className="text-gold">Southeast Asians</span> lose{" "}
+                <span className="text-gold whitespace-nowrap">20+ pounds.</span> And finally
+                <br />
+                <span className="headline-underline whitespace-nowrap">keep it off</span>.
               </>
             ))}
           </h1>
