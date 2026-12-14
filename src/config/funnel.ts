@@ -8,6 +8,12 @@ export const CAL_LINK = "team/knight-fit/coaching-gameplan-call";
 
 export const FORM_ID = "root-quiz";
 
+/**
+ * Where a lead goes, in the same tab, once a Cal.com booking completes.
+ * The in-site /post-booking page stays in the codebase; set this to "/post-booking" to go back to it.
+ */
+export const POST_BOOKING_URL = "https://confirmation.elitefitcoaching.com/knight-nakanishi-vsl";
+
 export const APPLICANT_STORAGE_KEY = "knight_applicant";
 
 /** Names must match the Sweep OS Steps tab exactly. */
