@@ -10,6 +10,7 @@ import { QUIZ_SHEET_WEB_APP_URL } from "@/config/quizSheetConfig";
 import { APPLICANT_STORAGE_KEY, FORM_ID, funnelEvent } from "@/config/funnel";
 import { trackMeta } from "@/lib/metaPixel";
 import CalBookingEmbed, { preloadCalBooking } from "@/components/CalBookingEmbed";
+import BookingIntro, { BOOKING_CALENDAR_ID } from "@/components/BookingIntro";
 import { getSessionId, getUtm, trackEvent } from "@/lib/sweep";
 import { browserTimezone } from "@/lib/timezone";
 import { sendReliably } from "@/lib/outbox";
@@ -497,13 +498,9 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
           <div className="w-full h-1.5 bg-muted rounded-full overflow-hidden mb-5">
             <div className="h-full w-full rounded-full bg-gradient-to-r from-[hsl(var(--knight-gold-deep))] via-accent to-[hsl(var(--knight-gold-light))]" />
           </div>
-          <p className="text-xs sm:text-sm font-bold uppercase tracking-wider text-accent mb-2">You qualified · Final step</p>
-          <h2 className="font-display text-2xl sm:text-3xl md:text-4xl mb-2">Book your Gameplan call</h2>
-          <p className="text-sm sm:text-base text-muted-foreground">
-            Pick a time below. We&apos;ll build your plan around your schedule and the foods you already eat.
-          </p>
+          <BookingIntro />
         </div>
-        <div className="rounded-2xl overflow-hidden">
+        <div id={BOOKING_CALENDAR_ID} className="rounded-2xl overflow-hidden scroll-mt-4">
           <CalBookingEmbed />
         </div>
       </div>
