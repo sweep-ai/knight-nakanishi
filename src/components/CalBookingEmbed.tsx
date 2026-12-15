@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { APPLICANT_STORAGE_KEY, CAL_LINK, funnelEvent } from "@/config/funnel";
-import { getSessionId, trackEvent } from "@/lib/sweep";
+import { APPLICANT_STORAGE_KEY, CAL_LINK, POST_BOOKING_URL, funnelEvent } from "@/config/funnel";
+import { trackMeta } from "@/lib/metaPixel";
+import { getSessionId, getUtm, trackEvent } from "@/lib/sweep";
 import { sendReliably } from "@/lib/outbox";
 import { browserTimezone } from "@/lib/timezone";
 
@@ -75,6 +76,33 @@ function toE164(phone: string | undefined): string | undefined {
   return undefined;
 }
 
+/** Time for the tracking requests to leave the browser before the tab moves to another site. */
+const EXTERNAL_REDIRECT_DELAY_MS = 400;
+
+/** fbclid from this page's URL, or from the _fbc cookie the pixel code set on landing. */
+function readFbclid(): string | undefined {
+  const fromUrl = new URLSearchParams(window.location.search).get("fbclid");
+  if (fromUrl) return fromUrl;
+  const match = document.cookie.match(/(?:^|; )_fbc=([^;]*)/);
+  if (!match) return undefined;
+  const parts = decodeURIComponent(match[1]).split(".");
+  return parts.length >= 4 ? parts.slice(3).join(".") : undefined;
+}
+
+/** The external post-booking page, with the landing UTMs and fbclid carried over so its own tracking can attribute the visit. */
+function externalPostBookingUrl(): string {
+  const url = new URL(POST_BOOKING_URL);
+  const utm = getUtm();
+  if (utm) {
+    for (const [name, value] of Object.entries(utm)) {
+      if (value && !url.searchParams.has(`utm_${name}`)) url.searchParams.set(`utm_${name}`, value);
+    }
+  }
+  const fbclid = readFbclid();
+  if (fbclid && !url.searchParams.has("fbclid")) url.searchParams.set("fbclid", fbclid);
+  return url.toString();
+}
+
 let calPreloadStarted = false;
 
 /** Warm the Cal script and calendar assets while the quiz is still on screen. */
@@ -100,10 +128,18 @@ const CalBookingEmbed = () => {
     const goPostBooking = (e?: { detail?: { data?: { startTime?: unknown; endTime?: unknown } } }) => {
       if (routed.current) return;
       routed.current = true;
+      const redirectsInSite = POST_BOOKING_URL.startsWith("/");
       try {
         const sessionId = getSessionId();
-        void trackEvent(funnelEvent.callBooked, { page_id: "booking" }, `${funnelEvent.callBooked}_${sessionId}`);
-        // Schedule is fired by Cal.com's Meta Pixel app, not here. A second fire double-counts the booking.
+        void trackEvent(
+          funnelEvent.callBooked,
+          { page_id: "booking" },
+          `${funnelEvent.callBooked}_${sessionId}`,
+          { keepalive: true }
+        );
+        // The external confirmation page fires Schedule on Knight's pixel (2443434819397044) itself,
+        // with no event ID to dedupe against, so the site only sends Schedule when routing in-site.
+        if (redirectsInSite) trackMeta("Schedule");
       } catch (error) {
         console.error("booking tracking:", error);
       }
@@ -129,7 +165,13 @@ const CalBookingEmbed = () => {
       } catch (error) {
         console.error("closeloop-booked:", error);
       }
-      navigate("/post-booking", { replace: true });
+      if (redirectsInSite) {
+        navigate(POST_BOOKING_URL, { replace: true });
+        return;
+      }
+      // Same tab, replacing the quiz in history so Back doesn't reopen the calendar.
+      const target = externalPostBookingUrl();
+      window.setTimeout(() => window.location.replace(target), EXTERNAL_REDIRECT_DELAY_MS);
     };
 
     // bookingSuccessful is deprecated. Current embeds emit bookingSuccessfulV2.

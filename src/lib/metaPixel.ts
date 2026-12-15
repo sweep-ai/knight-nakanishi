@@ -1,3 +1,5 @@
+import { isGrade, PIXEL_MIN_GRADE } from "./leadGrade";
+
 type MetaEvent = "PageView" | "Lead" | "Schedule";
 
 type MetaMatch = {
@@ -198,6 +200,29 @@ export function trackMeta(event: MetaEvent, details: MetaMatch = {}) {
   markSent(eventId);
 
   return eventId;
+}
+
+/**
+ * Send the quiz Lead to Meta (pixel + CAPI, one shared event id for dedup) only for a grade
+ * of PIXEL_MIN_GRADE or higher. Lower grades clear any stored Lead id so /booking can't replay it.
+ * Returns the event id when a Lead was sent.
+ */
+export function reportLead(grade: unknown, details: MetaMatch = {}): string | undefined {
+  if (!isGrade(grade) || grade < PIXEL_MIN_GRADE) {
+    forgetMeta("Lead");
+    return undefined;
+  }
+  return trackMeta("Lead", details);
+}
+
+/** Drop a stored event id so a later page (e.g. /booking) does not replay an event that was never sent. */
+export function forgetMeta(event: "Lead" | "Schedule") {
+  try {
+    sessionStorage.removeItem(event === "Lead" ? LEAD_EVENT_KEY : SCHEDULE_EVENT_KEY);
+    sessionStorage.removeItem(event === "Lead" ? LEAD_TIME_KEY : SCHEDULE_TIME_KEY);
+  } catch {
+    // storage blocked: nothing stored to replay
+  }
 }
 
 export function replayMeta(event: "Lead" | "Schedule") {
