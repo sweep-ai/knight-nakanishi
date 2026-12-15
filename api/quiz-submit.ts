@@ -54,6 +54,7 @@ type QuizSubmitBody = {
   situation_code?: string;
   goal?: string;
   goal_code?: string;
+  whyNow?: string;
   readiness?: string;
   readiness_code?: string;
   utm?: {
@@ -154,7 +155,7 @@ async function forwardSweepEvent(body: QuizSubmitBody) {
 function quizAnswerFields(body: QuizSubmitBody): Record<string, string> {
   const qa = body.quizAnswers || {};
   const answers: Record<string, string> = {};
-  for (const key of ["culturalFoods", "situation", "goal", "readiness"] as const) {
+  for (const key of ["culturalFoods", "situation", "goal", "whyNow", "readiness"] as const) {
     const { prompt, label } = answerPair(qa[key]);
     if (prompt && label) answers[prompt] = label;
   }
