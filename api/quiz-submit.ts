@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { enqueueCloseLoop, flatFields, needsClientRetry, toE164 } from "./_closeloop.js";
+import { gradeLead, isGrade } from "../src/lib/leadGrade.js";
 
 const WARM_LEAD_TAG = "warm lead";
 
@@ -77,8 +78,38 @@ function definedFields(fields: Record<string, unknown>): Record<string, string> 
   return out;
 }
 
-function validGrade(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 4;
+const validGrade = isGrade;
+
+function answerCode(body: QuizSubmitBody, key: "culturalFoods" | "readiness"): string {
+  const top = body[`${key}_code`];
+  if (typeof top === "string" && top.trim()) return top.trim();
+  const entry = body.quizAnswers?.[key];
+  if (entry && typeof entry === "object") {
+    const code = (entry as { code?: unknown }).code;
+    if (typeof code === "string") return code.trim();
+  }
+  return "";
+}
+
+/**
+ * The grade saved with the lead. Recomputed here from the raw answers, so the stored grade is
+ * right even if the browser ran an older page or sent a bad value. Falls back to the browser's
+ * grade only if the answers needed to grade are missing.
+ */
+export function resolveGrade(body: QuizSubmitBody): { leadGrade?: number; leadGradeReasons?: string[] } {
+  const sea = answerCode(body, "culturalFoods");
+  const readiness = answerCode(body, "readiness");
+  const qa = body.quizAnswers || {};
+  const age = body.age ?? (typeof qa.age === "string" ? qa.age : undefined);
+  const occupation = body.occupation ?? (typeof qa.occupation === "string" ? qa.occupation : undefined);
+  if (!sea && !readiness) {
+    return isGrade(body.leadGrade) ? { leadGrade: body.leadGrade, leadGradeReasons: body.leadGradeReasons } : {};
+  }
+  const { grade, reasons } = gradeLead({ southeastAsian: sea, readiness, age, occupation });
+  if (isGrade(body.leadGrade) && body.leadGrade !== grade) {
+    console.warn("LEAD_GRADE_MISMATCH browser", body.leadGrade, "server", grade);
+  }
+  return { leadGrade: grade, leadGradeReasons: reasons };
 }
 
 function answerPair(entry: unknown): { prompt?: string; label?: string } {
@@ -260,6 +291,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } catch {
     return res.status(400).json({ error: "Invalid JSON body" });
   }
+
+  body = { ...body, ...resolveGrade(body) };
 
   // Partial lead (Instagram slide, before contact info): Sweep lead only.
   // No form_submit event or CloseLoop yet, those need email/phone and fire on the full submit.

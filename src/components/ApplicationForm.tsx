@@ -8,8 +8,8 @@ import { ArrowLeft, ArrowRight, Check, Loader2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { QUIZ_SHEET_WEB_APP_URL } from "@/config/quizSheetConfig";
 import { APPLICANT_STORAGE_KEY, FORM_ID, funnelEvent } from "@/config/funnel";
-import { forgetMeta, trackMeta } from "@/lib/metaPixel";
-import { gradeLead, PIXEL_MIN_GRADE } from "@/lib/leadGrade";
+import { reportLead } from "@/lib/metaPixel";
+import { gradeLead } from "@/lib/leadGrade";
 import CalBookingEmbed, { preloadCalBooking } from "@/components/CalBookingEmbed";
 import BookingIntro, { BOOKING_CALENDAR_ID } from "@/components/BookingIntro";
 import { getSessionId, getUtm, trackEvent } from "@/lib/sweep";
@@ -281,7 +281,6 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
       readiness: answers.readiness,
       age: answers.age,
       occupation: answers.occupation,
-      priorAttempts: answers.priorAttempts,
     });
 
   // Partial lead: Instagram + answers so far, sent before contact info so drop-offs are still captured.
@@ -416,15 +415,11 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
 
       // Only grade 3-4 leads reach Meta as a Lead, so the ad sets optimize toward them.
       // Lower grades are still saved (with their grade) in Sweep OS below.
-      if (grade >= PIXEL_MIN_GRADE) {
-        trackMeta("Lead", {
-          email: answers.email.trim(),
-          phone,
-          name: answers.name.trim(),
-        });
-      } else {
-        forgetMeta("Lead");
-      }
+      reportLead(grade, {
+        email: answers.email.trim(),
+        phone,
+        name: answers.name.trim(),
+      });
 
       // Server proxies Sweep and CloseLoop (avoids browser CORS). Not awaited: the calendar shows
       // right away. The outbox keeps the lead on this device and resends it until the server
