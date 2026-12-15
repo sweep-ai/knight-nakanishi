@@ -8,7 +8,8 @@ import { ArrowLeft, ArrowRight, Check, Loader2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { QUIZ_SHEET_WEB_APP_URL } from "@/config/quizSheetConfig";
 import { APPLICANT_STORAGE_KEY, FORM_ID, funnelEvent } from "@/config/funnel";
-import { trackMeta } from "@/lib/metaPixel";
+import { reportLead } from "@/lib/metaPixel";
+import { gradeLead } from "@/lib/leadGrade";
 import CalBookingEmbed, { preloadCalBooking } from "@/components/CalBookingEmbed";
 import BookingIntro, { BOOKING_CALENDAR_ID } from "@/components/BookingIntro";
 import { getSessionId, getUtm, trackEvent } from "@/lib/sweep";
@@ -274,12 +275,21 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
     return { isDq, dqReason: isDq ? readinessOption?.label ?? "Not looking to invest" : null };
   };
 
+  const leadGrade = () =>
+    gradeLead({
+      southeastAsian: answers.culturalFoods,
+      readiness: answers.readiness,
+      age: answers.age,
+      occupation: answers.occupation,
+    });
+
   // Partial lead: Instagram + answers so far, sent before contact info so drop-offs are still captured.
   const sendPartial = (social: string) => {
     if (lastPartialRef.current === social) return;
     lastPartialRef.current = social;
     const sessionId = getSessionId();
     const { dqReason } = readinessDq();
+    const { grade, reasons: gradeReasons } = leadGrade();
     const culturalFoods = labeled("culturalFoods");
     const situation = labeled("situation");
     const goal = goalAnswer();
@@ -300,12 +310,22 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
         priorAttempts: prior.text,
         leadStatus: "partial",
         dqReason,
+        leadGrade: grade,
+        leadGradeReasons: gradeReasons,
         formId: FORM_ID,
         stepReached: funnelEvent.quizStep(stepIndex + 1),
         visitorId,
         sessionId,
         idempotencyKey: partialKey,
-        quizAnswers: { culturalFoods, situation, goal, readiness, priorAttempts: prior.text, priorAttempts_codes: prior.codes },
+        quizAnswers: {
+          culturalFoods,
+          situation,
+          goal,
+          readiness,
+          priorAttempts: prior.text,
+          priorAttempts_codes: prior.codes,
+          leadGrade: grade,
+        },
         notes: `partial. Goal: ${goal.label}. Readiness: ${readiness.label}. Instagram: ${social}.`,
         utm: getUtm(),
         pageUrl: typeof window !== "undefined" ? window.location.href : undefined,
@@ -345,6 +365,7 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
 
     const { isDq, dqReason } = readinessDq();
     const leadStatus = isDq ? "disqualified" : "qualified";
+    const { grade, reasons: gradeReasons } = leadGrade();
 
     const culturalFoods = labeled("culturalFoods");
     const situation = labeled("situation");
@@ -364,6 +385,8 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
       social: answers.social.trim() || null,
       leadStatus,
       dqReason,
+      leadGrade: grade,
+      leadGradeReasons: gradeReasons,
       culturalFoods_code: culturalFoods.code,
       situation_code: situation.code,
       goal_code: goal.code,
@@ -390,7 +413,9 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
         })
       );
 
-      trackMeta("Lead", {
+      // Only grade 3-4 leads reach Meta as a Lead, so the ad sets optimize toward them.
+      // Lower grades are still saved (with their grade) in Sweep OS below.
+      reportLead(grade, {
         email: answers.email.trim(),
         phone,
         name: answers.name.trim(),
@@ -411,6 +436,8 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
           priorAttempts: prior.text,
           leadStatus,
           dqReason,
+          leadGrade: grade,
+          leadGradeReasons: gradeReasons,
           formId: FORM_ID,
           stepReached: funnelEvent.formSubmit,
           timezone: browserTimezone(),
@@ -418,7 +445,7 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
           sessionId,
           idempotencyKey,
           quizAnswers,
-          notes: `${leadStatus}. Goal: ${goal.label}. Tried: ${prior.text}. Readiness: ${readiness.label}. Work: ${answers.occupation.trim()}.`,
+          notes: `${leadStatus}, grade ${grade}${gradeReasons.length ? ` (${gradeReasons.join("; ")})` : ""}. Goal: ${goal.label}. Tried: ${prior.text}. Readiness: ${readiness.label}. Work: ${answers.occupation.trim()}.`,
           culturalFoods: culturalFoods.label,
           culturalFoods_code: culturalFoods.code,
           situation: situation.label,
@@ -451,6 +478,7 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
             situation: situation.code,
             readiness: readiness.code,
             leadStatus,
+            leadGrade: grade,
           }),
         });
       }
