@@ -200,6 +200,12 @@ export function trackMeta(event: MetaEvent, details: MetaMatch = {}) {
   return eventId;
 }
 
+/** Drop a stored event id so a later page (e.g. /booking) does not replay an event that was never sent. */
+export function forgetMeta(event: "Lead" | "Schedule") {
+  sessionStorage.removeItem(event === "Lead" ? LEAD_EVENT_KEY : SCHEDULE_EVENT_KEY);
+  sessionStorage.removeItem(event === "Lead" ? LEAD_TIME_KEY : SCHEDULE_TIME_KEY);
+}
+
 export function replayMeta(event: "Lead" | "Schedule") {
   const eventId = sessionStorage.getItem(event === "Lead" ? LEAD_EVENT_KEY : SCHEDULE_EVENT_KEY);
   // Only a safety net: skip if this event already went out, or Meta receives it twice.

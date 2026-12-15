@@ -35,6 +35,9 @@ type QuizSubmitBody = {
   priorAttempts?: string;
   leadStatus?: string;
   dqReason?: string | null;
+  /** 1-4 from src/lib/leadGrade.ts; only 3-4 were sent to Meta as a Lead. */
+  leadGrade?: number;
+  leadGradeReasons?: string[];
   formId?: string;
   /** Sweep step event_name the visitor had reached when this was sent. */
   stepReached?: string;
@@ -74,6 +77,10 @@ function definedFields(fields: Record<string, unknown>): Record<string, string> 
   return out;
 }
 
+function validGrade(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 4;
+}
+
 function answerPair(entry: unknown): { prompt?: string; label?: string } {
   if (!entry || typeof entry !== "object") return {};
   const row = entry as { prompt?: unknown; label?: unknown };
@@ -99,6 +106,7 @@ async function forwardSweepEvent(body: QuizSubmitBody) {
       metadata: {
         form_id: body.formId || "root-quiz",
         leadStatus: body.leadStatus,
+        ...(validGrade(body.leadGrade) ? { leadGrade: body.leadGrade } : {}),
         page_url: body.pageUrl,
         page_title: body.pageTitle,
         source: "quiz",
@@ -127,6 +135,11 @@ function quizAnswerFields(body: QuizSubmitBody): Record<string, string> {
   if (work.trim()) answers["What do you do for work?"] = work.trim();
   if (body.leadStatus) answers["Lead status"] = body.leadStatus;
   if (body.dqReason) answers["Disqualify reason"] = body.dqReason;
+  if (validGrade(body.leadGrade)) answers["Lead grade"] = String(body.leadGrade);
+  const gradeReasons = Array.isArray(body.leadGradeReasons)
+    ? body.leadGradeReasons.filter((r): r is string => typeof r === "string" && r.trim() !== "")
+    : [];
+  if (gradeReasons.length) answers["Lead grade reasons"] = gradeReasons.join("; ").slice(0, 300);
   if (body.notes) answers.Notes = body.notes;
   return answers;
 }
@@ -187,7 +200,13 @@ async function forwardCloseLoop(body: QuizSubmitBody) {
 
   const qualified = body.leadStatus === "qualified";
   const { firstName, lastName } = splitName(body.name || "");
-  const { "Lead status": _status, Notes: _notes, ...answers } = quizAnswerFields(body);
+  const {
+    "Lead status": _status,
+    "Lead grade": _grade,
+    "Lead grade reasons": _gradeReasons,
+    Notes: _notes,
+    ...answers
+  } = quizAnswerFields(body);
   const fields = flatFields(
     {
       ...answers,
