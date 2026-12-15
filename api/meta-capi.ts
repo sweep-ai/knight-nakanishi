@@ -5,6 +5,41 @@ const PIXEL_ID = "2443434819397044";
 const PROD_HOST = /(^|\.)knightfit\.io$/;
 const EVENTS = new Set(["PageView", "Lead", "Schedule"]);
 
+/**
+ * Event ids this server instance already delivered to Meta (or is delivering), so a resend of the same
+ * event (browser outbox retry, double fire) is answered without reaching Meta again. Meta also dedupes
+ * the browser and server copies by event id; this stops server repeats before they are sent.
+ */
+const DELIVERED_TTL_MS = 48 * 60 * 60 * 1000;
+const DELIVERED_MAX = 5000;
+const delivered = new Map<string, number>();
+const inFlight = new Map<string, Promise<{ status: number; body: Record<string, unknown> }>>();
+
+function wasDelivered(key: string): boolean {
+  const at = delivered.get(key);
+  if (at === undefined) return false;
+  if (Date.now() - at > DELIVERED_TTL_MS) {
+    delivered.delete(key);
+    return false;
+  }
+  return true;
+}
+
+function rememberDelivered(key: string) {
+  delivered.set(key, Date.now());
+  while (delivered.size > DELIVERED_MAX) {
+    const oldest = delivered.keys().next().value;
+    if (oldest === undefined) break;
+    delivered.delete(oldest);
+  }
+}
+
+/** Test hook: forget what this instance has delivered. */
+export function resetDelivered() {
+  delivered.clear();
+  inFlight.clear();
+}
+
 function env(name: string): string {
   return (process.env[name] || "").trim();
 }
@@ -118,34 +153,54 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (ip) userData.client_ip_address = ip;
   if (typeof ua === "string" && ua) userData.client_user_agent = ua;
 
-  try {
-    const graph = await fetch(
-      `https://graph.facebook.com/v23.0/${PIXEL_ID}/events?access_token=${encodeURIComponent(token)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          data: [
-            {
-              event_name: eventName,
-              event_time: eventTime(body.event_time),
-              event_id: eventId,
-              action_source: "website",
-              event_source_url: sourceUrl,
-              user_data: userData,
-            },
-          ],
-        }),
+  const dedupeKey = `${eventName}:${eventId}`;
+  if (wasDelivered(dedupeKey)) {
+    return res.status(200).json({ ok: true, duplicate: true });
+  }
+  const pending = inFlight.get(dedupeKey);
+  if (pending) {
+    const result = await pending;
+    return res.status(result.status).json(result.status === 200 ? { ...result.body, duplicate: true } : result.body);
+  }
+
+  const send = (async (): Promise<{ status: number; body: Record<string, unknown> }> => {
+    try {
+      const graph = await fetch(
+        `https://graph.facebook.com/v23.0/${PIXEL_ID}/events?access_token=${encodeURIComponent(token)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            data: [
+              {
+                event_name: eventName,
+                event_time: eventTime(body.event_time),
+                event_id: eventId,
+                action_source: "website",
+                event_source_url: sourceUrl,
+                user_data: userData,
+              },
+            ],
+          }),
+        }
+      );
+      const data = (await graph.json().catch(() => ({}))) as { events_received?: number; error?: { message?: string } };
+      if (!graph.ok) {
+        console.error("meta capi:", data.error?.message || graph.status);
+        return { status: 502, body: { ok: false } };
       }
-    );
-    const data = (await graph.json().catch(() => ({}))) as { events_received?: number; error?: { message?: string } };
-    if (!graph.ok) {
-      console.error("meta capi:", data.error?.message || graph.status);
-      return res.status(502).json({ ok: false });
+      rememberDelivered(dedupeKey);
+      return { status: 200, body: { ok: true, events_received: data.events_received ?? 0 } };
+    } catch (error) {
+      console.error("meta capi:", error);
+      return { status: 502, body: { ok: false } };
     }
-    return res.status(200).json({ ok: true, events_received: data.events_received ?? 0 });
-  } catch (error) {
-    console.error("meta capi:", error);
-    return res.status(502).json({ ok: false });
+  })();
+  inFlight.set(dedupeKey, send);
+  try {
+    const result = await send;
+    return res.status(result.status).json(result.body);
+  } finally {
+    inFlight.delete(dedupeKey);
   }
 }

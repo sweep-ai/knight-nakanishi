@@ -14,6 +14,13 @@ export const FORM_ID = "root-quiz";
  */
 export const POST_BOOKING_URL = "https://confirmation.elitefitcoaching.com/knight-nakanishi-vsl";
 
+/**
+ * URL parameter that carries the booking's Schedule event id to the external confirmation page.
+ * This site sends Schedule (pixel + server) for every booking. If that page also fires Schedule, it must
+ * pass this value as the pixel's eventID, or remove its Schedule, or Meta counts each booking twice.
+ */
+export const POST_BOOKING_EVENT_ID_PARAM = "event_id";
+
 export const APPLICANT_STORAGE_KEY = "knight_applicant";
 
 /** Names must match the Sweep OS Steps tab exactly. */
