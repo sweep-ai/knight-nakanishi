@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { flushOutbox } from "@/lib/outbox";
+import { captureClickId } from "@/lib/metaPixel";
 import Index from "./pages/Index";
 import Whop from "./pages/Whop";
 import { FilipinaLanding, ThaiLaoLanding } from "./pages/AudienceLandings";
@@ -34,8 +35,11 @@ const ScrollToTop = () => {
   return null;
 };
 
-// Resend any lead a previous visit could not deliver.
-if (typeof window !== "undefined") flushOutbox();
+// Keep the ad click id from the landing URL, then resend anything a previous visit could not deliver.
+if (typeof window !== "undefined") {
+  captureClickId();
+  flushOutbox();
+}
 
 const App = () => (
   <QueryClientProvider client={queryClient}>

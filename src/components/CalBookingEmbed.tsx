@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { APPLICANT_STORAGE_KEY, CAL_LINK, POST_BOOKING_URL, funnelEvent } from "@/config/funnel";
-import { trackMeta } from "@/lib/metaPixel";
-import { getSessionId, getUtm, trackEvent } from "@/lib/sweep";
+import { reportSchedule } from "@/lib/metaPixel";
+import { externalPostBookingUrl } from "@/lib/postBooking";
+import { getSessionId, trackEvent } from "@/lib/sweep";
 import { sendReliably } from "@/lib/outbox";
 import { browserTimezone } from "@/lib/timezone";
 
@@ -77,31 +78,7 @@ function toE164(phone: string | undefined): string | undefined {
 }
 
 /** Time for the tracking requests to leave the browser before the tab moves to another site. */
-const EXTERNAL_REDIRECT_DELAY_MS = 400;
-
-/** fbclid from this page's URL, or from the _fbc cookie the pixel code set on landing. */
-function readFbclid(): string | undefined {
-  const fromUrl = new URLSearchParams(window.location.search).get("fbclid");
-  if (fromUrl) return fromUrl;
-  const match = document.cookie.match(/(?:^|; )_fbc=([^;]*)/);
-  if (!match) return undefined;
-  const parts = decodeURIComponent(match[1]).split(".");
-  return parts.length >= 4 ? parts.slice(3).join(".") : undefined;
-}
-
-/** The external post-booking page, with the landing UTMs and fbclid carried over so its own tracking can attribute the visit. */
-function externalPostBookingUrl(): string {
-  const url = new URL(POST_BOOKING_URL);
-  const utm = getUtm();
-  if (utm) {
-    for (const [name, value] of Object.entries(utm)) {
-      if (value && !url.searchParams.has(`utm_${name}`)) url.searchParams.set(`utm_${name}`, value);
-    }
-  }
-  const fbclid = readFbclid();
-  if (fbclid && !url.searchParams.has("fbclid")) url.searchParams.set("fbclid", fbclid);
-  return url.toString();
-}
+const EXTERNAL_REDIRECT_DELAY_MS = 500;
 
 let calPreloadStarted = false;
 
@@ -125,10 +102,15 @@ const CalBookingEmbed = () => {
     Cal("init", CAL_NAMESPACE, { origin: CAL_ORIGIN });
     const ns = Cal.ns![CAL_NAMESPACE] as CalFn;
 
-    const goPostBooking = (e?: { detail?: { data?: { startTime?: unknown; endTime?: unknown } } }) => {
+    const goPostBooking = (e?: {
+      detail?: { data?: { uid?: unknown; startTime?: unknown; endTime?: unknown } };
+    }) => {
       if (routed.current) return;
       routed.current = true;
       const redirectsInSite = POST_BOOKING_URL.startsWith("/");
+      const applicant = readApplicant();
+      const data = e?.detail?.data;
+      let scheduleEventId: string | undefined;
       try {
         const sessionId = getSessionId();
         void trackEvent(
@@ -137,16 +119,17 @@ const CalBookingEmbed = () => {
           `${funnelEvent.callBooked}_${sessionId}`,
           { keepalive: true }
         );
-        // The external confirmation page fires Schedule on Knight's pixel (2443434819397044) itself,
-        // with no event ID to dedupe against, so the site only sends Schedule when routing in-site.
-        if (redirectsInSite) trackMeta("Schedule");
+        // One Schedule per booking from this site on every route: pixel + server, one event id
+        // (from Cal's booking uid) so Meta keeps one, with the lead's email, phone and click id.
+        scheduleEventId = reportSchedule(
+          { uid: data?.uid, startTime: data?.startTime },
+          { email: applicant.email, phone: applicant.phone, name: applicant.name }
+        );
       } catch (error) {
         console.error("booking tracking:", error);
       }
       // Move the lead to CloseLoop's "booked" scenario. The outbox resends it until the server confirms.
       try {
-        const applicant = readApplicant();
-        const data = e?.detail?.data;
         if (applicant.phone) {
           const callStart = typeof data?.startTime === "string" ? data.startTime : undefined;
           sendReliably(
@@ -170,7 +153,7 @@ const CalBookingEmbed = () => {
         return;
       }
       // Same tab, replacing the quiz in history so Back doesn't reopen the calendar.
-      const target = externalPostBookingUrl();
+      const target = externalPostBookingUrl(scheduleEventId);
       window.setTimeout(() => window.location.replace(target), EXTERNAL_REDIRECT_DELAY_MS);
     };
 
