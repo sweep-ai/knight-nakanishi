@@ -4,16 +4,19 @@
  * Only grades 3 and 4 are sent to Meta as a Lead, so the Lead-optimized ad sets learn from
  * the people Knight wants more of. Every lead is still saved with its grade in Sweep OS.
  *
- * Core checks: Southeast Asian, ready to start within a week, age in the target range.
+ * Core checks: Southeast Asian, ready to start within a week, age 25-45.
  *   - "Just curious"                          -> 1
- *   - all 3 checks pass                       -> 4 if "ready now" or has paid a trainer/coach before, else 3
+ *   - all 3 checks pass                       -> 4 if age is in the typical 27-35 range, else 3
  *   - 1 check fails                           -> 2
  *   - 2 or more fail                          -> 1
  *   - no income listed for work (no job, unemployed, can't work, student) caps the grade at 2
  */
 export type LeadGrade = 1 | 2 | 3 | 4;
 
-export const TARGET_AGE = { min: 27, max: 35 } as const;
+/** Accepted age range for a 3 or 4. */
+export const TARGET_AGE = { min: 25, max: 45 } as const;
+/** Knight's typical client age (Kai, Dec 15): a qualified lead in this range is a 4. */
+export const CORE_AGE = { min: 27, max: 35 } as const;
 /** Lowest grade that is reported to Meta as a Lead. */
 export const PIXEL_MIN_GRADE: LeadGrade = 3;
 
@@ -44,8 +47,7 @@ export function gradeLead(input: GradeInput): { grade: LeadGrade; reasons: strin
   const misses = [sea, ready, ageOk].filter((ok) => !ok).length;
   let grade: LeadGrade;
   if (misses === 0) {
-    const strong = input.readiness === "ready-now" || input.priorAttempts.includes("trainer-coach");
-    grade = strong ? 4 : 3;
+    grade = age >= CORE_AGE.min && age <= CORE_AGE.max ? 4 : 3;
   } else {
     grade = misses === 1 ? 2 : 1;
   }
