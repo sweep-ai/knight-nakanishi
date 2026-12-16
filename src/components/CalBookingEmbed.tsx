@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { APPLICANT_STORAGE_KEY, CAL_LINK, POST_BOOKING_URL, funnelEvent } from "@/config/funnel";
-import { reportSchedule } from "@/lib/metaPixel";
 import { externalPostBookingUrl } from "@/lib/postBooking";
 import { getSessionId, trackEvent } from "@/lib/sweep";
-import { sendReliably } from "@/lib/outbox";
 import { browserTimezone } from "@/lib/timezone";
 import { createBookingCollector, type CalBooking } from "@/lib/calBooking";
+import { handOffBooking } from "@/lib/bookingHandoff";
 
 const CAL_ORIGIN = "https://app.cal.com";
 const CAL_NAMESPACE = "coaching-gameplan-call";
@@ -108,7 +107,6 @@ const CalBookingEmbed = () => {
       routed.current = true;
       const redirectsInSite = POST_BOOKING_URL.startsWith("/");
       const applicant = readApplicant();
-      let scheduleEventId: string | undefined;
       try {
         const sessionId = getSessionId();
         void trackEvent(
@@ -117,37 +115,12 @@ const CalBookingEmbed = () => {
           `${funnelEvent.callBooked}_${sessionId}`,
           { keepalive: true }
         );
-        // One Schedule per booking from this site on every route: pixel + server, one event id
-        // (from Cal's booking uid) so Meta keeps one, with the lead's email, phone and click id.
-        scheduleEventId = reportSchedule(
-          { uid: booking.uid, startTime: booking.startTime },
-          { email: applicant.email, phone: applicant.phone, name: applicant.name }
-        );
       } catch (error) {
         console.error("booking tracking:", error);
       }
-      // Move the lead to CloseLoop's "booked" scenario with the call time. If the time is still
-      // missing, the server looks it up from Cal by the booking uid. The outbox resends until
-      // the server confirms.
-      try {
-        if (applicant.phone) {
-          sendReliably(
-            "/api/closeloop-booked",
-            {
-              name: applicant.name,
-              email: applicant.email,
-              phone: applicant.phone,
-              callStart: booking.startTime,
-              callEnd: booking.endTime,
-              bookingUid: booking.uid,
-              timezone: browserTimezone(),
-            },
-            `closeloop_booked_${applicant.phone}_${booking.startTime ?? booking.uid ?? ""}`
-          );
-        }
-      } catch (error) {
-        console.error("closeloop-booked:", error);
-      }
+      // One Schedule (pixel + server, event id from Cal's booking uid) and the CloseLoop "booked"
+      // hand-off with the call time.
+      const { scheduleEventId } = handOffBooking(booking, applicant, browserTimezone());
       if (redirectsInSite) {
         navigate(POST_BOOKING_URL, { replace: true });
         return;
