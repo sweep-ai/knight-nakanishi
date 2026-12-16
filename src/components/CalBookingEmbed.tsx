@@ -7,6 +7,7 @@ import { externalPostBookingUrl } from "@/lib/postBooking";
 import { getSessionId, trackEvent } from "@/lib/sweep";
 import { sendReliably } from "@/lib/outbox";
 import { browserTimezone } from "@/lib/timezone";
+import { createBookingCollector, type CalBooking } from "@/lib/calBooking";
 
 const CAL_ORIGIN = "https://app.cal.com";
 const CAL_NAMESPACE = "coaching-gameplan-call";
@@ -102,14 +103,11 @@ const CalBookingEmbed = () => {
     Cal("init", CAL_NAMESPACE, { origin: CAL_ORIGIN });
     const ns = Cal.ns![CAL_NAMESPACE] as CalFn;
 
-    const goPostBooking = (e?: {
-      detail?: { data?: { uid?: unknown; startTime?: unknown; endTime?: unknown } };
-    }) => {
+    const goPostBooking = (booking: CalBooking) => {
       if (routed.current) return;
       routed.current = true;
       const redirectsInSite = POST_BOOKING_URL.startsWith("/");
       const applicant = readApplicant();
-      const data = e?.detail?.data;
       let scheduleEventId: string | undefined;
       try {
         const sessionId = getSessionId();
@@ -122,27 +120,29 @@ const CalBookingEmbed = () => {
         // One Schedule per booking from this site on every route: pixel + server, one event id
         // (from Cal's booking uid) so Meta keeps one, with the lead's email, phone and click id.
         scheduleEventId = reportSchedule(
-          { uid: data?.uid, startTime: data?.startTime },
+          { uid: booking.uid, startTime: booking.startTime },
           { email: applicant.email, phone: applicant.phone, name: applicant.name }
         );
       } catch (error) {
         console.error("booking tracking:", error);
       }
-      // Move the lead to CloseLoop's "booked" scenario. The outbox resends it until the server confirms.
+      // Move the lead to CloseLoop's "booked" scenario with the call time. If the time is still
+      // missing, the server looks it up from Cal by the booking uid. The outbox resends until
+      // the server confirms.
       try {
         if (applicant.phone) {
-          const callStart = typeof data?.startTime === "string" ? data.startTime : undefined;
           sendReliably(
             "/api/closeloop-booked",
             {
               name: applicant.name,
               email: applicant.email,
               phone: applicant.phone,
-              callStart,
-              callEnd: typeof data?.endTime === "string" ? data.endTime : undefined,
+              callStart: booking.startTime,
+              callEnd: booking.endTime,
+              bookingUid: booking.uid,
               timezone: browserTimezone(),
             },
-            `closeloop_booked_${applicant.phone}_${callStart ?? ""}`
+            `closeloop_booked_${applicant.phone}_${booking.startTime ?? booking.uid ?? ""}`
           );
         }
       } catch (error) {
@@ -157,10 +157,17 @@ const CalBookingEmbed = () => {
       window.setTimeout(() => window.location.replace(target), EXTERNAL_REDIRECT_DELAY_MS);
     };
 
-    // bookingSuccessful is deprecated. Current embeds emit bookingSuccessfulV2.
+    // Cal sends the deprecated bookingSuccessful (no uid or start time) and bookingSuccessfulV2
+    // (uid, startTime, endTime) for the same booking. Merge both, and act once the record is
+    // complete or after a short wait, so the call time is never dropped.
+    const collector = createBookingCollector(goPostBooking, {
+      setTimer: (fn, ms) => window.setTimeout(fn, ms),
+      clearTimer: (handle) => window.clearTimeout(handle as number),
+    });
+    const onBookingMessage = (e?: { detail?: { data?: unknown } }) => collector.receive(e?.detail?.data);
     const successActions = ["bookingSuccessfulV2", "bookingSuccessful"] as const;
     for (const action of successActions) {
-      ns("on", { action, callback: goPostBooking });
+      ns("on", { action, callback: onBookingMessage });
     }
 
     // Hide the loading state once the calendar has rendered (or failed, so it never hangs).
@@ -190,8 +197,9 @@ const CalBookingEmbed = () => {
 
     return () => {
       for (const action of successActions) {
-        ns("off", { action, callback: goPostBooking });
+        ns("off", { action, callback: onBookingMessage });
       }
+      collector.cancel();
       for (const action of readyActions) {
         ns("off", { action, callback: markReady });
       }
