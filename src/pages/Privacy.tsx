@@ -12,7 +12,7 @@ const Privacy = () => {
       <h2>1. Information We Collect</h2>
       <p>
         When you apply, we collect and store the answers you submit: whether you are Southeast Asian, your situation,
-        your goal, what you have tried before, how ready you are to start, your age, and what you do for work. We also
+        your goal, why now is the right time, what you have tried before, how ready you are to start, your age, and what you do for work. We also
         collect the contact details you provide: name, email, phone number, and Instagram handle.
       </p>
       <p>
