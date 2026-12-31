@@ -34,8 +34,7 @@
           if (!box) {
             box = document.createElement("pre");
             box.id = "preview-log";
-            box.setAttribute("aria-label", "preview log");
-            box.style.cssText = "white-space:pre-wrap;font-size:11px;padding:12px;color:#fff;background:#111";
+                        box.style.cssText = "white-space:pre-wrap;font-size:11px;padding:12px;color:#fff;background:#111";
             document.body.appendChild(box);
           }
           box.textContent += kind + " " + name + " " + JSON.stringify(data) + "\n";
@@ -52,7 +51,12 @@
           if (method === "GET") return real(input, init);
           var body = init && init.body;
           try { body = JSON.parse(body); } catch (e) {}
-          add("BLOCKED", method + " " + u.host + u.pathname, body);
+          if (!/wistia/.test(u.host) && method !== "HEAD") {
+            var b = body || {};
+            add("BLOCKED", method + " " + u.host + u.pathname, {
+              event: b.event_name, status: b.leadStatus, grade: b.leadGrade, why: b.leadGradeReasons, step: b.stepReached, key: b.idempotencyKey ? "set" : undefined,
+            });
+          }
           return Promise.resolve(
             new Response(JSON.stringify({ ok: true, status: "accepted", event_id: "preview", client_id: "preview", created: true }), {
               status: 200,
