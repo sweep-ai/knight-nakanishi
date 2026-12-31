@@ -54,7 +54,7 @@
           if (!/wistia/.test(u.host) && method !== "HEAD") {
             var b = body || {};
             add("BLOCKED", method + " " + u.host + u.pathname, {
-              event: b.event_name, status: b.leadStatus, grade: b.leadGrade, why: b.leadGradeReasons, step: b.stepReached, key: b.idempotencyKey ? "set" : undefined,
+              event: b.event_name, event_id: b.event_id, status: b.leadStatus, grade: b.leadGrade, why: b.leadGradeReasons, step: b.stepReached, key: b.idempotencyKey ? "set" : undefined,
             });
           }
           return Promise.resolve(

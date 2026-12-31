@@ -25,7 +25,7 @@ const SCHEDULE_SENT_MAX = 50;
 const FBC_STORAGE_KEY = "meta_fbc";
 const FBC_MAX_AGE_S = 7776000; // 90 days, same as Meta's own _fbc cookie
 const FBP_WAIT_MS = 800;
-const PROD_HOST = /(^|\.)knightfit\.io$/;
+const PROD_HOST = /(^|\.)(knightfit\.io|vercel\.app)$/; // PREVIEW ONLY: fbq and fetch are stubbed in index.html
 
 /** Only the production domain reports to Meta, so local and preview traffic stays out of the pixel. */
 function isProdHost(): boolean {
