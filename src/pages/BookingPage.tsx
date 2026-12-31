@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import BookingIntro, { BOOKING_CALENDAR_ID } from "@/components/BookingIntro";
+import BookingIntro from "@/components/BookingIntro";
 import CalBookingEmbed from "@/components/CalBookingEmbed";
 import Footer from "@/components/Footer";
 import ScrollingBanner from "@/components/ScrollingBanner";
@@ -24,7 +24,7 @@ const BookingPage = () => {
         <div className="max-w-3xl mx-auto mb-8">
           <BookingIntro />
         </div>
-        <div id={BOOKING_CALENDAR_ID} className="max-w-3xl mx-auto w-full scroll-mt-4">
+        <div className="max-w-3xl mx-auto w-full">
           <CalBookingEmbed />
         </div>
       </div>

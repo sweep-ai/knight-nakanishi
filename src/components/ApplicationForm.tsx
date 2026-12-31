@@ -11,7 +11,7 @@ import { APPLICANT_STORAGE_KEY, FORM_ID, funnelEvent } from "@/config/funnel";
 import { reportLead } from "@/lib/metaPixel";
 import { gradeLead } from "@/lib/leadGrade";
 import CalBookingEmbed, { preloadCalBooking } from "@/components/CalBookingEmbed";
-import BookingIntro, { BOOKING_CALENDAR_ID } from "@/components/BookingIntro";
+import BookingIntro from "@/components/BookingIntro";
 import { getSessionId, getUtm, trackEvent } from "@/lib/sweep";
 import { browserTimezone } from "@/lib/timezone";
 import { sendReliably } from "@/lib/outbox";
@@ -528,7 +528,7 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
           </div>
           <BookingIntro />
         </div>
-        <div id={BOOKING_CALENDAR_ID} className="rounded-2xl overflow-hidden scroll-mt-4">
+        <div className="rounded-2xl overflow-hidden">
           <CalBookingEmbed />
         </div>
       </div>
