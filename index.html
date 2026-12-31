@@ -23,33 +23,46 @@
     <link rel="dns-prefetch" href="https://app.cal.com" />
     <link rel="preload" href="https://app.cal.com/embed/embed.js" as="script" fetchpriority="low" />
     <link rel="icon" type="image/png" href="/favicon.png" />
-    <script type="text/javascript">
-      (function(c,l,a,r,i,t,y){
-        c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
-        t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
-        y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
-      })(window, document, "clarity", "script", "z5ko4b8ev8");
-    </script>
-    <!-- Meta Pixel Code -->
     <script>
-      // Production domain only: keeps localhost, previews and vercel.app out of the pixel.
-      if (/(^|\.)knightfit\.io$/.test(location.hostname)) {
-      !function(f,b,e,v,n,t,s)
-      {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-      n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-      if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-      n.queue=[];t=b.createElement(e);t.async=!0;
-      t.src=v;s=b.getElementsByTagName(e)[0];
-      s.parentNode.insertBefore(t,s)}(window, document,'script',
-      'https://connect.facebook.net/en_US/fbevents.js');
-      fbq('init', '2443434819397044');
-      }
+      /* PREVIEW ONLY, never merge: no Clarity, no Meta pixel, no lead or event leaves this page. */
+      (function () {
+        var log = (window.__previewLog = []);
+        function add(kind, name, data) {
+          log.push({ kind: kind, name: name, data: data });
+          if (!/[?&]log=1/.test(location.search)) return;
+          var box = document.getElementById("preview-log");
+          if (!box) {
+            box = document.createElement("pre");
+            box.id = "preview-log";
+            box.setAttribute("aria-label", "preview log");
+            box.style.cssText = "white-space:pre-wrap;font-size:11px;padding:12px;color:#fff;background:#111";
+            document.body.appendChild(box);
+          }
+          box.textContent += kind + " " + name + " " + JSON.stringify(data) + "\n";
+        }
+        window.fbq = function () {
+          var a = [].slice.call(arguments);
+          if (document.body) add("PIXEL", a[0] + ":" + a[1], a.slice(2));
+        };
+        var real = window.fetch.bind(window);
+        window.fetch = function (input, init) {
+          var url = String(input && input.url ? input.url : input);
+          var u = new URL(url, location.href);
+          var method = ((init && init.method) || "GET").toUpperCase();
+          if (method === "GET") return real(input, init);
+          var body = init && init.body;
+          try { body = JSON.parse(body); } catch (e) {}
+          add("BLOCKED", method + " " + u.host + u.pathname, body);
+          return Promise.resolve(
+            new Response(JSON.stringify({ ok: true, status: "accepted", event_id: "preview", client_id: "preview", created: true }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            })
+          );
+        };
+        navigator.sendBeacon = function (url) { add("BLOCKED", "beacon " + url, null); return true; };
+      })();
     </script>
-    <!-- End Meta Pixel Code -->
-  </head>
-
-  <body>
-    <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=2443434819397044&ev=PageView&noscript=1" alt="" /></noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

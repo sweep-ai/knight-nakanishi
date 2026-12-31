@@ -64,12 +64,12 @@ const ApplicationForm = ({ variant = "default" }: ApplicationFormProps) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [disqualified, setDisqualified] = useState(false);
   // Qualified leads book inside the quiz card instead of being sent to /booking.
-  const [booking, setBooking] = useState(false);
+  const [booking, setBooking] = useState(() => new URLSearchParams(window.location.search).has("qualified")); // PREVIEW ONLY
   const startedRef = useRef(false);
   const lastPartialRef = useRef("");
   const advanceTimer = useRef<number | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
-  const skipCenterRef = useRef(true);
+  const skipCenterRef = useRef(!new URLSearchParams(window.location.search).has("qualified")); // PREVIEW ONLY
   // The phone validator carries country metadata, so it loads after the page, not with it.
   const phoneLib = useRef<typeof import("@/lib/phone") | null>(null);
   const submittingRef = useRef(false);
